@@ -1,3 +1,7 @@
+-- Assetto Corsa MFD
+-- Copyright (C) 2026 Matteo Coletti
+-- SPDX-License-Identifier: GPL-3.0-or-later
+
 local menu = require('src/menu')
 
 local ROW_H = 28
