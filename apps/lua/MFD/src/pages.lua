@@ -1,0 +1,200 @@
+local items = require('src/items')
+
+local saved = ac.storage({ volume = -1 })
+local savedCar = ac.storage({ ffb = -1 }, ac.getCarID(0) .. ':')
+
+local function getVolume()
+	return ac.getAudioVolume(ac.AudioChannel.Main)
+end
+
+local function setVolume(v)
+	ac.setAudioVolume(ac.AudioChannel.Main, v)
+end
+
+local function getFFB()
+	return ac.getCar(0).ffbMultiplier
+end
+
+local function onChange(get, callback)
+	local last = get()
+	setInterval(function ()
+		local value = get()
+		if value ~= last then
+			last = value
+			callback(value)
+		end
+	end, 0.5)
+end
+
+setTimeout(function ()
+	if saved.volume >= 0 then
+		setVolume(saved.volume)
+	end
+
+	if savedCar.ffb >= 0 then
+		ac.setFFBMultiplier(savedCar.ffb)
+	end
+
+	onChange(getVolume, function (v) saved.volume = v end)
+	onChange(getFFB, function (v) savedCar.ffb = v end)
+end, 1)
+
+local function carPage(car)
+	local list = {}
+
+	local function add(item)
+		list[#list + 1] = item
+	end
+
+	if car.tractionControlModes > 0 then
+		add(items.stepper {
+			name = 'TC', min = 0, max = car.tractionControlModes, format = items.level,
+			get = function () return car.tractionControlMode end,
+			set = ac.setTC
+		})
+	end
+
+	if car.absModes > 0 then
+		add(items.stepper {
+			name = 'ABS', min = 0, max = car.absModes, format = items.level,
+			get = function () return car.absMode end,
+			set = ac.setABS
+		})
+	end
+
+	add(items.stepper {
+		name = 'Brake bias', min = 0, max = 1, step = 0.005, format = items.percent(1),
+		get = function () return car.brakeBias end,
+		set = ac.setBrakeBias
+	})
+
+	if car.engineBrakeSettingsCount > 1 then
+		add(items.stepper {
+			name = 'Engine Brake', min = 0, max = car.engineBrakeSettingsCount - 1,
+			format = function (v) return tostring(v + 1) end,
+			get = function () return car.currentEngineBrakeSetting end,
+			set = ac.setEngineBrakeSetting
+		})
+	end
+
+	if car.adjustableTurbo then
+		add(items.stepper {
+			name = 'Turbo', min = 0, max = 1, step = 0.1, format = items.percent(),
+			get = function () return car.turboWastegates[0] end,
+			set = ac.setTurboWastegate
+		})
+	end
+
+	if car.hasCockpitERSDelivery then
+		add(items.stepper {
+			name = 'MGUK Delivery', min = 0, max = car.mgukDeliveryCount - 1,
+			format = items.names(function (v) return ac.getMGUKDeliveryName(0, v) end),
+			get = function () return car.mgukDelivery end,
+			set = ac.setMGUKDelivery,
+			cycle = true
+		})
+	end
+
+	if car.hasCockpitERSRecovery then
+		add(items.stepper {
+			name = 'MGUK Recovery', min = 0, max = 10, format = items.percent(0, 10),
+			get = function () return car.mgukRecovery end,
+			set = ac.setMGUKRecovery,
+			cycle = true
+		})
+	end
+
+	add(items.toggle {
+		name = 'Lights',
+		get = function () return car.headlightsActive end,
+		set = ac.setHeadlights
+	})
+
+	if car.wiperModes > 1 then
+		add(items.stepper {
+			name = 'Wipers', min = 0, max = car.wiperModes - 1, format = items.level,
+			get = function () return car.wiperSelectedMode end,
+			set = ac.setWiperMode,
+			cycle = true
+		})
+	end
+
+	add(items.label({
+		name = 'Track temperature',
+		get = function () return ac.getSim().roadTemperature end,
+		format = function (v) return string.format('%.1f °C', v) end
+	}))
+
+	add(items.label({
+		name = 'Air temperature',
+		get = function () return ac.getSim().ambientTemperature end,
+		format = function (v) return string.format('%.1f °C', v) end
+	}))
+
+	return list
+end
+
+local function miscPage()
+	local list = {}
+
+	local function add(item)
+		list[#list + 1] = item
+	end
+
+	add(items.stepper {
+		name = 'FFB Multiplier', min = 0, max = 1, step = 0.05, format = items.percent(),
+		get = getFFB,
+		set = ac.setFFBMultiplier
+	})
+
+	add(items.stepper {
+		name = 'Volume', min = 0, max = 1, step = 0.05, format = items.percent(),
+		get = getVolume,
+		set = setVolume
+	})
+
+	return list
+end
+
+local function tyreName(v)
+	if v < 0 then return 'No change' end
+	return ac.getTyresName(0, v)
+end
+
+local function psi(v)
+	return v .. ' psi'
+end
+
+local pitInfo = {
+	FUEL = { label = 'Fuel', format = function (v) return v .. ' L' end },
+	COMPOUND = { label = 'Tyres', format = items.names(tyreName) },
+	PRESSURE_LF = { label = 'LF pressure', format = psi },
+	PRESSURE_RF = { label = 'RF pressure', format = psi },
+	PRESSURE_LR = { label = 'LR pressure', format = psi },
+	PRESSURE_RR = { label = 'RR pressure', format = psi }
+}
+
+local function pitPage()
+	local list = {}
+	for _, spinner in ipairs(ac.getPitstopSpinners()) do
+		if not spinner.readOnly then
+			local info = pitInfo[spinner.name] or {}
+			list[#list + 1] = items.stepper {
+				name = info.label or spinner.name,
+				min = spinner.min, max = spinner.max,
+				format = info.format,
+				cycle = spinner.name ~= 'FUEL',
+				get = function () return spinner.value end,
+				set = function (v) ac.setPitstopSpinnerValue(spinner.name, v) end
+			}
+		end
+	end
+	return list
+end
+
+-- Pagine
+return {
+	{ name = 'General', build = carPage },
+	{ name = 'Misc', build = miscPage },
+	{ name = 'Pit', build = pitPage }
+}
