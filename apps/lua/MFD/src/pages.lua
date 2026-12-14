@@ -3,6 +3,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
 local items = require('src/items')
+local settings = require('src/settings')
 
 local saved = ac.storage({ volume = -1 })
 local savedCar = ac.storage({ ffb = -1 }, ac.getCarID(0) .. ':')
@@ -42,6 +43,24 @@ setTimeout(function ()
 	onChange(getVolume, function (v) saved.volume = v end)
 	onChange(getFFB, function (v) savedCar.ffb = v end)
 end, 1)
+
+local GRIP_LEVELS = {
+	{ min = 0.995, name = 'Optimum' },
+	{ min = 0.975, name = 'Fast' },
+	{ min = 0.955, name = 'Slow' },
+	{ min = 0.92, name = 'Green' },
+	{ min = 0.875, name = 'Old' },
+	{ min = 0, name = 'Dusty' }
+}
+
+local function gripText(grip)
+	for _, level in ipairs(GRIP_LEVELS) do
+		if grip >= level.min then
+			return string.format('%s (%.1f %%)', level.name, grip * 100)
+		end
+	end
+	return '-'
+end
 
 local function carPage(car)
 	local list = {}
@@ -126,13 +145,19 @@ local function carPage(car)
 	add(items.label({
 		name = 'Track temperature',
 		get = function () return ac.getSim().roadTemperature end,
-		format = function (v) return string.format('%.1f °C', v) end
+		format = settings.temperature
 	}))
 
 	add(items.label({
 		name = 'Air temperature',
 		get = function () return ac.getSim().ambientTemperature end,
-		format = function (v) return string.format('%.1f °C', v) end
+		format = settings.temperature
+	}))
+
+	add(items.label({
+		name = 'Grip level',
+		get = function () return ac.getSim().roadGrip end,
+		format = gripText
 	}))
 
 	return list
