@@ -34,6 +34,10 @@ function menu.nextPage()
 	menu.setPage(menu.page % #pages + 1)
 end
 
+function menu.previousPage()
+	menu.setPage((menu.page - 2) % #pages + 1)
+end
+
 function menu.change(d)
 	local item = menu.items()[menu.row]
 	if item then item.change(d) end
@@ -44,6 +48,7 @@ menu.controls = {
 	{ name = 'Down', action = function () menu.move(1) end },
 	{ name = '-', action = function () menu.change(-1) end },
 	{ name = '+', action = function () menu.change(1) end },
+	{ name = 'Previous Page', action = menu.previousPage },
 	{ name = 'Next Page', action = menu.nextPage }
 }
 

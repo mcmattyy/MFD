@@ -6,7 +6,7 @@ local items = require('src/items')
 local settings = require('src/settings')
 
 local saved = ac.storage({ volume = -1 })
-local savedCar = ac.storage({ ffb = -1 }, ac.getCarID(0) .. ':')
+local savedCar = ac.storage({ ffb = -1, tc = -1, abs = -1}, ac.getCarID(0) .. ':')
 
 local function getVolume()
 	return ac.getAudioVolume(ac.AudioChannel.Main)
@@ -16,15 +16,28 @@ local function setVolume(v)
 	ac.setAudioVolume(ac.AudioChannel.Main, v)
 end
 
+local function carValue(key)
+	local car = ac.getCar(0)
+	return car and car[key] or nil
+end
+
 local function getFFB()
-	return ac.getCar(0).ffbMultiplier
+	return carValue('ffbMultiplier')
+end
+
+local function getTC()
+	return carValue('tractionControlMode')
+end
+
+local function getABS()
+	return carValue('absMode')
 end
 
 local function onChange(get, callback)
 	local last = get()
 	setInterval(function ()
 		local value = get()
-		if value ~= last then
+		if value ~= nil and value ~= last then
 			last = value
 			callback(value)
 		end
@@ -32,16 +45,47 @@ local function onChange(get, callback)
 end
 
 setTimeout(function ()
-	if saved.volume >= 0 then
-		setVolume(saved.volume)
+    local car = ac.getCar(0)
+
+    if saved.volume >= 0 then
+        setVolume(saved.volume)
+    else
+        saved.volume = getVolume()
+    end
+
+    if savedCar.ffb >= 0 then
+        ac.setFFBMultiplier(savedCar.ffb)
+    else
+        savedCar.ffb = getFFB()
+    end
+
+	if savedCar.tc >= 0 and car.tractionControlModes > 0 then
+		ac.setTC(math.min(savedCar.tc, car.tractionControlModes - 1))
+	else
+		savedCar.tc = car.tractionControlMode
 	end
 
-	if savedCar.ffb >= 0 then
-		ac.setFFBMultiplier(savedCar.ffb)
+	if savedCar.abs >= 0 and car.absModes > 0 then
+		ac.setABS(math.min(savedCar.abs, car.absModes - 1))
+	else
+		savedCar.abs = car.absMode
 	end
 
-	onChange(getVolume, function (v) saved.volume = v end)
-	onChange(getFFB, function (v) savedCar.ffb = v end)
+    onChange(getVolume, function(v)
+        saved.volume = v
+    end)
+
+    onChange(getFFB, function(v)
+        savedCar.ffb = v
+    end)
+
+    onChange(getTC, function(v)
+        savedCar.tc = v
+    end)
+
+    onChange(getABS, function(v)
+        savedCar.abs = v
+    end)
 end, 1)
 
 local GRIP_LEVELS = {
@@ -194,13 +238,18 @@ local function psi(v)
 	return v .. ' psi'
 end
 
+local yesNo = items.names({ [0] = 'No', [1] = 'Yes' })
+
 local pitInfo = {
-	FUEL = { label = 'Fuel', format = function (v) return v .. ' L' end },
+	FUEL = { label = 'Fuel', format = function (v) return ' +'.. v .. ' L' end },
 	COMPOUND = { label = 'Tyres', format = items.names(tyreName) },
 	PRESSURE_LF = { label = 'LF pressure', format = psi },
 	PRESSURE_RF = { label = 'RF pressure', format = psi },
 	PRESSURE_LR = { label = 'LR pressure', format = psi },
-	PRESSURE_RR = { label = 'RR pressure', format = psi }
+	PRESSURE_RR = { label = 'RR pressure', format = psi },
+	REPAIR_BODY = { label = 'Repair body', format = yesNo },
+	REPAIR_SUSPENSION = { label = 'Repair suspension', format = yesNo },
+	REPAIR_ENGINE = { label = 'Repair engine', format = yesNo }
 }
 
 local function pitPage()
@@ -221,7 +270,6 @@ local function pitPage()
 	return list
 end
 
--- Pagine
 return {
 	{ name = 'General', build = carPage },
 	{ name = 'Misc', build = miscPage },

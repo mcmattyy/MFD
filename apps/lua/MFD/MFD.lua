@@ -103,7 +103,7 @@ end
 local function drawItems()
 	local list = menu.items()
 	if #list == 0 then
-		ui.text('Nessuna regolazione disponibile')
+		ui.text('No adjustments available')
 		return
 	end
 
