@@ -7,8 +7,8 @@ local settings = {}
 local saved = ac.storage({ highlight = 1, unit = 1 })
 
 local COLORS = {
+	{ name = 'Red', color = rgbm(1, 0.15, 0.1, 1) },
 	{ name = 'Amber', color = rgbm(1, 0.75, 0, 1) },
-	{ name = 'Red', color = rgbm(1, 0.25, 0.2, 1) },
 	{ name = 'Green', color = rgbm(0.2, 0.9, 0.3, 1) },
 	{ name = 'Cyan', color = rgbm(0, 0.8, 1, 1) },
 	{ name = 'Blue', color = rgbm(0.3, 0.5, 1, 1) },
