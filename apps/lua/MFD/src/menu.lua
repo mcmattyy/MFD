@@ -30,12 +30,24 @@ function menu.setPage(page)
 	menu.move(1)
 end
 
+local function stepPage(d)
+	local count = #pages
+	local page = menu.page
+	for _ = 1, count do
+		page = (page - 1 + d) % count + 1
+		if not pages[page].mouseOnly then
+			menu.setPage(page)
+			return
+		end
+	end
+end
+
 function menu.nextPage()
-	menu.setPage(menu.page % #pages + 1)
+	stepPage(1)
 end
 
 function menu.previousPage()
-	menu.setPage((menu.page - 2) % #pages + 1)
+	stepPage(-1)
 end
 
 function menu.change(d)

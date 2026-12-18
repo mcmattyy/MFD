@@ -5,7 +5,7 @@
 local items = require('src/items')
 local settings = require('src/settings')
 
-local saved = ac.storage({ volume = -1 })
+local saved = ac.storage({ volume = -1, fov = -1 })
 local savedCar = ac.storage({ ffb = -1, tc = -1, abs = -1}, ac.getCarID(0) .. ':')
 
 local function getVolume()
@@ -14,6 +14,10 @@ end
 
 local function setVolume(v)
 	ac.setAudioVolume(ac.AudioChannel.Main, v)
+end
+
+local function getFOV()
+	return ac.getSim().firstPersonCameraFOV
 end
 
 local function carValue(key)
@@ -45,19 +49,25 @@ local function onChange(get, callback)
 end
 
 setTimeout(function ()
-    local car = ac.getCar(0)
+	local car = ac.getCar(0)
 
-    if saved.volume >= 0 then
-        setVolume(saved.volume)
-    else
-        saved.volume = getVolume()
-    end
+	if saved.volume >= 0 then
+		setVolume(saved.volume)
+	else
+		saved.volume = getVolume()
+	end
 
-    if savedCar.ffb >= 0 then
-        ac.setFFBMultiplier(savedCar.ffb)
-    else
-        savedCar.ffb = getFFB()
-    end
+	if saved.fov >= 0 then
+		ac.setFirstPersonCameraFOV(saved.fov)
+	else
+		saved.fov = getFOV()
+	end
+
+	if savedCar.ffb >= 0 then
+		ac.setFFBMultiplier(savedCar.ffb)
+	else
+		savedCar.ffb = getFFB()
+	end
 
 	if savedCar.tc >= 0 and car.tractionControlModes > 0 then
 		ac.setTC(math.min(savedCar.tc, car.tractionControlModes - 1))
@@ -71,21 +81,25 @@ setTimeout(function ()
 		savedCar.abs = car.absMode
 	end
 
-    onChange(getVolume, function(v)
-        saved.volume = v
-    end)
+	onChange(getVolume, function (v)
+		saved.volume = v
+	end)
 
-    onChange(getFFB, function(v)
-        savedCar.ffb = v
-    end)
+	onChange(getFOV, function (v)
+		saved.fov = v
+	end)
 
-    onChange(getTC, function(v)
-        savedCar.tc = v
-    end)
+	onChange(getFFB, function (v)
+		savedCar.ffb = v
+	end)
 
-    onChange(getABS, function(v)
-        savedCar.abs = v
-    end)
+	onChange(getTC, function (v)
+		savedCar.tc = v
+	end)
+
+	onChange(getABS, function (v)
+		savedCar.abs = v
+	end)
 end, 1)
 
 local GRIP_LEVELS = {
@@ -105,6 +119,24 @@ local function gripText(grip)
 	end
 	return '-'
 end
+
+local HEADLIGHT_PATTERNS = { 'FRONT', 'HEAD', '^LIGHT_F' }
+
+local function detectHeadlights()
+	local ok, ini = pcall(ac.INIConfig.carData, 0, 'lights.ini')
+	if not ok then return false end
+	for section in pairs(ini.sections) do
+		if section:match('^LIGHT_%d+$') then
+			local node = tostring(ini:get(section, 'NAME', '')):upper()
+			for _, pattern in ipairs(HEADLIGHT_PATTERNS) do
+				if node:find(pattern) then return true end
+			end
+		end
+	end
+	return false
+end
+
+local hasHeadlights = detectHeadlights()
 
 local function carPage(car)
 	local list = {}
@@ -171,11 +203,13 @@ local function carPage(car)
 		})
 	end
 
-	add(items.toggle {
-		name = 'Lights',
-		get = function () return car.headlightsActive end,
-		set = ac.setHeadlights
-	})
+	if hasHeadlights then
+		add(items.toggle {
+			name = 'Lights',
+			get = function () return car.headlightsActive end,
+			set = ac.setHeadlights
+		})
+	end
 
 	if car.wiperModes > 1 then
 		add(items.stepper {
@@ -229,6 +263,68 @@ local function miscPage()
 	return list
 end
 
+local function round3(v)
+	return math.floor(v * 1000 + 0.5) / 1000
+end
+
+local function meters(v)
+	return string.format('%.3f m', round3(v))
+end
+
+local function degrees(v)
+	return string.format('%.1f °', round3(v))
+end
+
+local function seatStepper(name, min, max, step, format, read, write)
+	return items.stepper {
+		name = name, min = min, max = max, step = step, format = format,
+		get = function ()
+			return round3(read(ac.getOnboardCameraParams(0)))
+		end,
+		set = function (v)
+			local p = ac.getOnboardCameraParams(0)
+			local position, pitch, yaw = write(p.position, p.pitch, p.yaw, round3(v))
+			ac.setOnboardCameraParams(0, ac.SeatParams(position, pitch, yaw), true)
+		end
+	}
+end
+
+local function viewPage()
+	local list = {}
+
+	local function add(item)
+		list[#list + 1] = item
+	end
+
+	add(items.stepper {
+		name = 'FOV', min = 10, max = 120, step = 1, format = degrees,
+		get = getFOV,
+		set = ac.setFirstPersonCameraFOV
+	})
+
+	add(seatStepper('Seat left/right', -0.6, 0.6, 0.005, meters,
+		function (p) return p.position.x end,
+		function (pos, pitch, yaw, v) return vec3(v, pos.y, pos.z), pitch, yaw end))
+
+	add(seatStepper('Seat height', 0, 2, 0.005, meters,
+		function (p) return p.position.y end,
+		function (pos, pitch, yaw, v) return vec3(pos.x, v, pos.z), pitch, yaw end))
+
+	add(seatStepper('Seat forward/back', -2, 2, 0.005, meters,
+		function (p) return p.position.z end,
+		function (pos, pitch, yaw, v) return vec3(pos.x, pos.y, v), pitch, yaw end))
+
+	add(seatStepper('Pitch', -45, 45, 0.5, degrees,
+		function (p) return p.pitch end,
+		function (pos, pitch, yaw, v) return pos, v, yaw end))
+
+	add(seatStepper('Yaw', -45, 45, 0.5, degrees,
+		function (p) return p.yaw end,
+		function (pos, pitch, yaw, v) return pos, pitch, v end))
+
+	return list
+end
+
 local function tyreName(v)
 	if v < 0 then return 'No change' end
 	return ac.getTyresName(0, v)
@@ -272,6 +368,7 @@ end
 
 return {
 	{ name = 'General', build = carPage },
+	{ name = 'Pit', build = pitPage },
 	{ name = 'Misc', build = miscPage },
-	{ name = 'Pit', build = pitPage }
+	{ name = 'View', build = viewPage, mouseOnly = true }
 }

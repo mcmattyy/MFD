@@ -137,13 +137,21 @@ local function drawHeader()
 	local lx, ly = ui.getCursorX(), ui.getCursorY()
 	local accent = settings.accent()
 	local x = 0
+	local rightW = 0
 
 	ui.drawRectFilled(vec2(screen.x, screen.y + TAB_H), vec2(screen.x + layout.total, screen.y + TAB_H + 1), COL.line)
 
 	local function tab(id, label, active, right)
 		local isIcon = label == nil
 		local w = isIcon and GEAR_W or (measure(label, HEAD_FONT).x + TAB_PAD * 2)
-		local dx = right and (layout.total - w) or x
+		local dx
+		if right then
+			rightW = rightW + w
+			dx = layout.total - rightW
+		else
+			dx = x
+			x = x + w
+		end
 		placeAt(lx + dx, ly)
 		local clicked = ui.invisibleButton(id, vec2(w, TAB_H))
 		local hovered = ui.itemHovered()
@@ -159,19 +167,35 @@ local function drawHeader()
 			ui.drawRectFilled(vec2(min.x, min.y + TAB_H - 1), vec2(min.x + w, min.y + TAB_H + 2), accent)
 		end
 
-		if not right then x = x + w end
 		return clicked
 	end
 
 	for i, page in ipairs(menu.pages) do
-		if tab('page##' .. i, page.name:upper(), not config and i == menu.page, false) then
-			config = false
-			menu.setPage(i)
+		if not page.mouseOnly then
+			if tab('page##' .. i, page.name:upper(), not config and i == menu.page, false) then
+				config = false
+				menu.setPage(i)
+			end
 		end
 	end
 
 	if tab('cfg##toggle', nil, config, true) then
 		config = not config
+	end
+
+	for i = #menu.pages, 1, -1 do
+		local page = menu.pages[i]
+		if page.mouseOnly then
+			if tab('page##' .. i, page.name:upper(), not config and i == menu.page, true) then
+				config = false
+				menu.setPage(i)
+			end
+		end
+	end
+
+	if rightW > GEAR_W then
+		local sx = screen.x + layout.total - rightW
+		ui.drawLine(vec2(sx, screen.y + 7), vec2(sx, screen.y + TAB_H - 7), COL.line, 1)
 	end
 
 	placeAt(lx, ly)
