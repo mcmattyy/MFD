@@ -227,24 +227,31 @@ local function drawRow(id, item, selected, press)
 
 	local text = item.text()
 	local valueColor = selected and accent or (readOnly and COL.name or COL.text)
-	textAt(text, FONT, rightEdge - layout.valueW, screen.y, layout.valueW, ROW_H, 'right', valueColor)
+
+	local textX, textW, textAlign
+	if readOnly then
+		textX, textW, textAlign = rightEdge - layout.valueW, layout.valueW, 'right'
+	else
+		textX = screen.x + valueX + ARROW_W
+		textW = rightEdge - textX
+		textAlign = 'center'
+	end
+	textAt(text, FONT, textX, screen.y, textW, ROW_H, textAlign, valueColor)
 
 	if readOnly then return end
 
 	if selected or hovered then
-		local textW = measure(text, FONT).x
 		local arrowColor = selected and accent or COL.name
-		textAt('<', FONT, rightEdge - textW - ARROW_W - 2, screen.y, ARROW_W, ROW_H, 'center', arrowColor)
-		textAt('>', FONT, rightEdge + 2, screen.y, ARROW_W, ROW_H, 'center', arrowColor)
+		textAt('<', FONT, screen.x + valueX, screen.y, ARROW_W, ROW_H, 'center', arrowColor)
+		textAt('>', FONT, rightEdge, screen.y, ARROW_W, ROW_H, 'center', arrowColor)
 	end
 
 	if clicked then
-		local mx = ui.mouseLocalPos().x - screen.x - valueX
-		if mx >= 0 and mx < valueCol then
-			press(mx < valueCol / 2 and -1 or 1)
-		else
-			press(0)
-		end
+		local mx = ui.mouseLocalPos().x - screen.x
+		local onLeft  = mx >= valueX and mx < valueX + ARROW_W
+		local onRight = mx >= (width - PAD - ARROW_W) and mx < (width - PAD)
+		if onLeft then press(-1)
+		elseif onRight then press(1) end
 	end
 end
 
