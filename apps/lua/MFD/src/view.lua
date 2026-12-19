@@ -27,9 +27,10 @@ local BOTTOM_PAD = 4
 local PAD = 12
 local FONT = 16
 local HEAD_FONT = 16
+local FADE_IN = 0.15
+local FADE_OUT = 0.3
 
 local COL = {
-	bg = rgbm(0.03, 0.03, 0.04, 0.88),
 	text = rgbm(1, 1, 1, 1),
 	name = rgbm(0.62, 0.65, 0.7, 1),
 	dim = rgbm(0.42, 0.45, 0.5, 1),
@@ -41,11 +42,29 @@ local COL = {
 
 local settingsItems = {
 	items.stepper(settings.highlightOption),
-	items.stepper(settings.unitOption)
+	items.stepper(settings.unitOption),
+	items.stepper(settings.opacityOption)
 }
 
 local layout
 local config = false
+local frameDt = 0
+local fade = 1
+local hiddenArmed = false
+local hold = { id = nil, time = 0, tick = 0, repeated = false }
+
+local function tint(color)
+	if fade >= 1 then return color end
+	return rgbm(color.r, color.g, color.b, color.mult * fade)
+end
+
+local function fillRect(a, b, color)
+	ui.drawRectFilled(a, b, tint(color))
+end
+
+local function line(a, b, color, width)
+	ui.drawLine(a, b, tint(color), width)
+end
 
 local function measure(text, size)
 	return ui.measureDWriteText(text, size)
@@ -113,7 +132,7 @@ local function textAt(text, size, x, y, width, h, align, color)
 	elseif align == 'right' then
 		px = x + width - dims.x
 	end
-	ui.dwriteDrawText(text, size, vec2(px, y + (h - dims.y) / 2), color)
+	ui.dwriteDrawText(text, size, vec2(px, y + (h - dims.y) / 2), tint(color))
 end
 
 local function placeAt(x, y)
@@ -122,6 +141,7 @@ local function placeAt(x, y)
 end
 
 local function drawGear(center, radius, color)
+	color = tint(color)
 	local teeth = 8
 	for i = 0, teeth - 1 do
 		local a = i * math.pi * 2 / teeth
@@ -139,7 +159,7 @@ local function drawHeader()
 	local x = 0
 	local rightW = 0
 
-	ui.drawRectFilled(vec2(screen.x, screen.y + TAB_H), vec2(screen.x + layout.total, screen.y + TAB_H + 1), COL.line)
+	fillRect(vec2(screen.x, screen.y + TAB_H), vec2(screen.x + layout.total, screen.y + TAB_H + 1), COL.line)
 
 	local function tab(id, label, active, right)
 		local isIcon = label == nil
@@ -164,7 +184,7 @@ local function drawHeader()
 			textAt(label, HEAD_FONT, min.x, min.y, w, TAB_H, 'center', color)
 		end
 		if active then
-			ui.drawRectFilled(vec2(min.x, min.y + TAB_H - 1), vec2(min.x + w, min.y + TAB_H + 2), accent)
+			fillRect(vec2(min.x, min.y + TAB_H - 1), vec2(min.x + w, min.y + TAB_H + 2), accent)
 		end
 
 		return clicked
@@ -195,11 +215,17 @@ local function drawHeader()
 
 	if rightW > GEAR_W then
 		local sx = screen.x + layout.total - rightW
-		ui.drawLine(vec2(sx, screen.y + 7), vec2(sx, screen.y + TAB_H - 7), COL.line, 1)
+		line(vec2(sx, screen.y + 7), vec2(sx, screen.y + TAB_H - 7), COL.line, 1)
 	end
 
 	placeAt(lx, ly)
 	ui.dummy(vec2(layout.total, HEADER_H - 8))
+end
+
+local function arrowAt(mx, valueX, width)
+	if mx >= valueX and mx < valueX + ARROW_W then return -1 end
+	if mx >= (width - PAD - ARROW_W) and mx < (width - PAD) then return 1 end
+	return 0
 end
 
 local function drawRow(id, item, selected, press)
@@ -209,6 +235,7 @@ local function drawRow(id, item, selected, press)
 
 	local clicked = ui.invisibleButton('row##' .. id, vec2(width, ROW_H))
 	local hovered = ui.itemHovered()
+	local active = ui.itemActive()
 	local readOnly = item.readOnly
 
 	local valueX = PAD + layout.nameW + GAP
@@ -216,10 +243,10 @@ local function drawRow(id, item, selected, press)
 	local rightEdge = screen.x + width - PAD - ARROW_W
 
 	if selected then
-		ui.drawRectFilled(screen, screen + vec2(width, ROW_H), COL.select)
-		ui.drawRectFilled(screen, screen + vec2(3, ROW_H), accent)
+		fillRect(screen, screen + vec2(width, ROW_H), COL.select)
+		fillRect(screen, screen + vec2(3, ROW_H), accent)
 	elseif hovered and not readOnly then
-		ui.drawRectFilled(screen, screen + vec2(width, ROW_H), COL.hover)
+		fillRect(screen, screen + vec2(width, ROW_H), COL.hover)
 	end
 
 	local nameColor = selected and COL.text or (readOnly and COL.dim or COL.name)
@@ -246,18 +273,38 @@ local function drawRow(id, item, selected, press)
 		textAt('>', FONT, rightEdge, screen.y, ARROW_W, ROW_H, 'center', arrowColor)
 	end
 
-	if clicked then
-		local mx = ui.mouseLocalPos().x - screen.x
-		local onLeft  = mx >= valueX and mx < valueX + ARROW_W
-		local onRight = mx >= (width - PAD - ARROW_W) and mx < (width - PAD)
-		if onLeft then press(-1)
-		elseif onRight then press(1) end
+	local mx = ui.mouseLocalPos().x - screen.x
+	local dir = arrowAt(mx, valueX, width)
+	local repeated = hold.id == id and hold.repeated
+
+	if active and dir ~= 0 and not item.cycle then
+		if hold.id ~= id then
+			hold.id, hold.time, hold.tick, hold.repeated = id, 0, 0, false
+		end
+		hold.time = hold.time + frameDt
+		if hold.time >= menu.holdDelay then
+			hold.repeated = true
+			hold.tick = hold.tick + frameDt
+			local interval = menu.repeatInterval(hold.time)
+			while hold.tick >= interval do
+				hold.tick = hold.tick - interval
+				press(dir)
+			end
+		end
+	elseif hold.id == id then
+		hold.id = nil
+	end
+
+	if clicked and not repeated and dir ~= 0 then
+		press(dir)
 	end
 end
 
 local function drawItems(list)
 	if #list == 0 then
-		ui.text('No adjustments available')
+		local screen = ui.getCursor()
+		textAt('No adjustments available', FONT, screen.x + PAD, screen.y, layout.total, ROW_H, 'left', COL.name)
+		ui.dummy(vec2(layout.total, ROW_H))
 		return
 	end
 
@@ -269,7 +316,7 @@ local function drawItems(list)
 		if not separated and item.readOnly then
 			local screen = ui.getCursor()
 			ui.dummy(vec2(1, 6))
-			ui.drawRectFilled(vec2(screen.x + PAD, screen.y + 5), vec2(screen.x + layout.total - PAD, screen.y + 6), COL.line)
+			fillRect(vec2(screen.x + PAD, screen.y + 5), vec2(screen.x + layout.total - PAD, screen.y + 6), COL.line)
 			separated = true
 		end
 
@@ -312,16 +359,48 @@ local function drawConfig()
 	drawSettings()
 end
 
+local function drawHiddenArea()
+	ui.invisibleButton('hidden##area', layout.size)
+	local hovered = ui.itemHovered()
+	if hovered and hiddenArmed then
+		menu.reveal()
+	elseif not hovered then
+		hiddenArmed = true
+	end
+end
+
+local function currentList()
+	if menu.pages[menu.page].hide then
+		local car = ac.getCar(0)
+		if not car then return {} end
+		return menu.pages[menu.lastPage].build(car)
+	end
+	return menu.items()
+end
+
 local function drawWindow()
 	layout = layout or buildLayout()
 	if not layout then return end
 
-	local list = menu.items()
+	local hidden = menu.pages[menu.page].hide
+	if hidden then
+		fade = math.max(0, fade - frameDt / FADE_OUT)
+		if fade <= 0 then
+			config = false
+			drawHiddenArea()
+			return
+		end
+	else
+		fade = math.min(1, fade + frameDt / FADE_IN)
+		hiddenArmed = false
+	end
+
+	local list = currentList()
 	local size = layout.size
 
 	local screen = ui.getCursor()
-	ui.drawRectFilled(screen, screen + size, COL.bg)
-	ui.drawRectFilled(screen, screen + vec2(size.x, 2), settings.accent())
+	fillRect(screen, screen + size, rgbm(0.03, 0.03, 0.04, settings.opacity()))
+	fillRect(screen, screen + vec2(size.x, 2), settings.accent())
 
 	ui.pushStyleVar(ui.StyleVar.ItemSpacing, vec2(GAP, SPACING_Y))
 	ui.pushStyleColor(ui.StyleColor.ChildBg, COL.clear)
@@ -337,7 +416,9 @@ local function drawWindow()
 	ui.popStyleVar()
 end
 
-function view.draw()
+function view.draw(dt)
+	frameDt = math.min(dt or 0, 0.1)
+
 	ui.pushDWriteFont(FONT_NAME)
 	local ok, err = pcall(drawWindow)
 	ui.popDWriteFont()

@@ -4,7 +4,18 @@
 
 local pages = require('src/pages')
 
-local menu = { pages = pages, page = 1, row = 1 }
+local menu = { pages = pages, page = 1, row = 1, lastPage = 1 }
+
+local HOLD_DELAY = 0.4
+local REPEAT_START = 0.12
+local REPEAT_MIN = 0.03
+local REPEAT_ACCEL = 0.06
+
+menu.holdDelay = HOLD_DELAY
+
+function menu.repeatInterval(held)
+	return math.max(REPEAT_MIN, REPEAT_START - (held - HOLD_DELAY) * REPEAT_ACCEL)
+end
 
 function menu.items()
 	local car = ac.getCar(0)
@@ -26,8 +37,21 @@ function menu.move(d)
 end
 
 function menu.setPage(page)
+	if not pages[menu.page].hide then
+		menu.lastPage = menu.page
+	end
 	menu.page, menu.row = page, 0
 	menu.move(1)
+end
+
+function menu.reveal()
+	menu.setPage(menu.lastPage)
+end
+
+function menu.onSessionStart()
+	if pages[menu.page].hide then
+		menu.reveal()
+	end
 end
 
 local function stepPage(d)
@@ -58,8 +82,8 @@ end
 menu.controls = {
 	{ name = 'Up', action = function () menu.move(-1) end },
 	{ name = 'Down', action = function () menu.move(1) end },
-	{ name = '-', action = function () menu.change(-1) end },
-	{ name = '+', action = function () menu.change(1) end },
+	{ name = '-', step = -1, action = function () menu.change(-1) end },
+	{ name = '+', step = 1, action = function () menu.change(1) end },
 	{ name = 'Previous Page', action = menu.previousPage },
 	{ name = 'Next Page', action = menu.nextPage }
 }
@@ -67,6 +91,30 @@ menu.controls = {
 for _, control in ipairs(menu.controls) do
 	control.button = ac.ControlButton('MatteoColetti.MFD/' .. control.name)
 	control.button:onPressed(control.action)
+end
+
+function menu.update(dt)
+	dt = math.min(dt or 0, 0.1)
+	for _, control in ipairs(menu.controls) do
+		if control.step then
+			if control.button:down() then
+				control.held = (control.held or 0) + dt
+				if control.held >= HOLD_DELAY then
+					control.tick = (control.tick or 0) + dt
+					local interval = menu.repeatInterval(control.held)
+					local item = menu.items()[menu.row]
+					while control.tick >= interval do
+						control.tick = control.tick - interval
+						if item and not item.cycle then
+							item.change(control.step)
+						end
+					end
+				end
+			else
+				control.held, control.tick = 0, 0
+			end
+		end
+	end
 end
 
 return menu

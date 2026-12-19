@@ -48,6 +48,7 @@ function items.stepper(def)
 	local limit = def.cycle and wrap or clamp
 	return {
 		name = def.name,
+		cycle = def.cycle,
 		text = function ()
 			return format(def.get())
 		end,
@@ -60,6 +61,7 @@ end
 function items.toggle(def)
 	return {
 		name = def.name,
+		cycle = true,
 		text = function ()
 			return def.get() and 'ON' or 'OFF'
 		end,

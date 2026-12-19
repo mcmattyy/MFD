@@ -366,9 +366,14 @@ local function pitPage()
 	return list
 end
 
+local function hidePage()
+	return {}
+end
+
 return {
 	{ name = 'General', build = carPage },
 	{ name = 'Pit', build = pitPage },
 	{ name = 'Misc', build = miscPage },
-	{ name = 'View', build = viewPage, mouseOnly = true }
+	{ name = 'View', build = viewPage, mouseOnly = true },
+	{ name = 'Hide', build = hidePage, hide = true }
 }
